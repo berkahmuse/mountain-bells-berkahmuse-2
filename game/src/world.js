@@ -22,16 +22,23 @@ export function buildWorld(seed) {
     tiles[cy][cx] = '.';
   }
   // Connect neighbouring regions with bent corridors so all nine are reachable.
+  // Remember every corridor tile: impassable paint (trees) must never seal one,
+  // or a whole side of the pass can be cut off on some seeds.
+  const corridorTiles = new Set();
   const corridor = (a, b) => {
     let { x, y } = a;
-    while (x !== b.x) { tiles[y][x] = '.'; x += Math.sign(b.x - x); }
-    while (y !== b.y) { tiles[y][x] = '.'; y += Math.sign(b.y - y); }
+    while (x !== b.x) { tiles[y][x] = '.'; corridorTiles.add(x + ',' + y); x += Math.sign(b.x - x); }
+    while (y !== b.y) { tiles[y][x] = '.'; corridorTiles.add(x + ',' + y); y += Math.sign(b.y - y); }
     tiles[y][x] = '.';
+    corridorTiles.add(x + ',' + y);
   };
   for (let r = 0; r < 9; r++) {
     if (r % 3 < 2) corridor(centers[r], centers[r + 1]);
     if (r < 6) corridor(centers[r], centers[r + 3]);
   }
+  // The west-gate approach to the first centre is part of that same lifeline:
+  // a tree beside the start tile would seal the walker in before region 1.
+  for (let x = 1; x <= centers[0].x; x++) corridorTiles.add(x + ',' + centers[0].y);
   const freeIn = (r) => {
     const ox = (r % 3) * RW, oy = Math.floor(r / 3) * RH;
     for (let tries = 0; tries < 200; tries++) {
@@ -53,8 +60,18 @@ export function buildWorld(seed) {
   // A cracked shortcut wall between Bell Chapel and Summit Shrine.
   const crack = { x: centers[4].x + 3, y: centers[4].y + 4 };
   tiles[crack.y][crack.x] = '%';
-  // Trees and boulders for legibility.
-  paint(1, 'T', 10); paint(0, 'T', 5); paint(5, '^', 6);
+  // Trees and boulders for legibility. A tree is impassable, so it may only
+  // land off the carved corridors (centres included) — never across the one
+  // path that joins two regions.
+  const plantTrees = (r, n) => {
+    for (let planted = 0, tries = 0; planted < n && tries < 80; tries++) {
+      const p = freeIn(r);
+      if (corridorTiles.has(p.x + ',' + p.y)) continue;
+      tiles[p.y][p.x] = 'T';
+      planted++;
+    }
+  };
+  plantTrees(1, 10); plantTrees(0, 5); paint(5, '^', 6);
 
   const quest = QUESTS[seed % 3];
   const start = { x: 2, y: centers[0].y };
@@ -63,10 +80,36 @@ export function buildWorld(seed) {
   const shrine = { ...centers[8] };
   tiles[shrine.y][shrine.x] = '*';
   // Gear is seeded into earlier regions so each find opens a later danger.
+  // A find in a sealed pocket would make its quest unwinnable, so gear only
+  // rests on ground the walker can actually reach from the west gate
+  // (the rope line counts: the rope itself is found before the chasm).
+  const reachable = new Set([start.x + ',' + start.y]);
+  const queue = [start];
+  while (queue.length) {
+    const { x, y } = queue.shift();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, key = nx + ',' + ny;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || reachable.has(key)) continue;
+      if ('#T%:'.includes(tiles[ny][nx])) continue;
+      reachable.add(key);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  const gearSpotIn = (r) => {
+    for (let tries = 0; tries < 60; tries++) {
+      const p = freeIn(r);
+      if (reachable.has(p.x + ',' + p.y)) return p;
+    }
+    const ox = (r % 3) * RW, oy = Math.floor(r / 3) * RH;
+    for (let y = oy; y < oy + RH; y++)
+      for (let x = ox; x < ox + RW; x++)
+        if (tiles[y][x] === '.' && reachable.has(x + ',' + y)) return { x, y };
+    return centers[r];
+  };
   const gearSpots = [
     ['crampons', 1], ['lantern', 3], ['rope', 4], ['cloak', 2], ['hammer', 5],
     ['salve', 1], ['salve', 6], ['salve', 7],
-  ].map(([id, r]) => ({ id, ...freeIn(r), taken: false }));
+  ].map(([id, r]) => ({ id, ...gearSpotIn(r), taken: false }));
   // Enemies thicken toward the summit; the Beast waits there on a beast seed.
   const enemies = [];
   const kindsByRegion = [[], ['w'], ['w'], ['g'], ['W'], ['g', 'w'], ['W'], ['g'], ['W']];
