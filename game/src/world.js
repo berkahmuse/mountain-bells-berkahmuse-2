@@ -47,7 +47,7 @@ export function buildWorld(seed) {
   paint(4, ',', 16);            // Bell Chapel: curse-mist grass
   paint(6, '.', 0);             // Black Cave: darkness is a sight rule, not a tile
   // Scree Chasm: a vertical crack across region 8 with one rope line.
-  const chasmX = 2 * RW + 7;
+  const chasmX = RW + 7; // region 8 spans x 15..29
   for (let y = 2 * RH; y < H; y++) if (tiles[y][chasmX] !== '#') tiles[y][chasmX] = ':';
   tiles[centers[7].y][chasmX] = '='; // the rope line crossing
   // A cracked shortcut wall between Bell Chapel and Summit Shrine.
